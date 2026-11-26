@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>City Route Planner — Islamabad &amp; Rawalpindi</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body, #map {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .top-banner {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      padding: 8px 20px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+      white-space: nowrap;
+    }
+    .control-panel {
+      position: absolute;
+      top: 60px;
+      right: 14px;
+      z-index: 1000;
+      width: 320px;
+      max-height: calc(100vh - 76px);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+      border: 1px solid #e2e8f0;
+    }
+    .field {
+      margin-bottom: 10px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 4px;
+    }
+    .field select,
+    .control-panel button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      font-size: 13px;
+      background: #fff;
+      color: #0f172a;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+    .control-panel button.primary {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .control-panel button.primary:hover {
+      background: #1d4ed8;
+    }
+    .control-panel button.secondary {
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .control-panel button.secondary:hover {
+      background: #e2e8f0;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #334155;
+      margin-top: 8px;
+    }
+    .algo-hint {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      font-size: 11.5px;
+      color: #475569;
+      line-height: 1.45;
+    }
+    .stats {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 12px;
+      color: #334155;
+      line-height: 1.55;
+    }
+    .stats div {
+      display: flex;
+      justify-content: space-between;
+    }
+    .stats strong {
+      color: #0f172a;
+    }
+    .status-text {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #64748b;
+      min-height: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-banner">City Route Planner</div>
+  <div id="map"></div>
+
+  <div class="control-panel">
+    <div class="field">
+      <label for="start-select">Start Location</label>
+      <select id="start-select"></select>
+    </div>
+
+    <div class="field">
+      <label for="end-select">Destination Location</label>
+      <select id="end-select"></select>
+    </div>
+
+    <div class="field">
+      <label for="algo-select">Search Algorithm</label>
+      <select id="algo-select">
+        <option value="dijkstra">Stage 1: Dijkstra (Uniform Expansion)</option>
+        <option value="bidir">Stage 2: Bidirectional Dijkstra (Meet in Middle)</option>
+        <option value="astar">Stage 3: A* (Goal-Guided Haversine)</option>
+        <option value="alt" selected>Stage 4: ALT (Landmark Lower Bounds)</option>
+      </select>
+      <div class="algo-hint" id="algo-hint"></div>
+    </div>
+
+    <div class="btn-row">
+      <button id="find-route-btn" class="primary" type="button">Animate Exploration</button>
+      <button id="instant-route-btn" class="secondary" type="button">Show Route</button>
+    </div>
+
+    <div class="toggle-row">
+      <label for="show-landmarks">Show OSM Landmarks on Map</label>
+      <input id="show-landmarks" type="checkbox" checked />
+    </div>
+
+    <div class="stats">
+      <div><span>Algorithm:</span><strong id="stat-algo">-</strong></div>
+      <div><span>Distance:</span><strong id="stat-dist">-</strong></div>
+      <div><span>Est. Travel Time:</span><strong id="stat-eta">-</strong></div>
+      <div><span>Path Cost:</span><strong id="stat-cost">-</strong></div>
+      <div><span>Settled Nodes:</span><strong id="stat-settled">-</strong></div>
+      <div><span>Heap Pushes:</span><strong id="stat-pushes">-</strong></div>
+      <div><span>Runtime:</span><strong id="stat-ms">-</strong></div>
+    </div>
+
+    <div class="status-text" id="status-text">Loading landmarks...</div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script>
+    const ALGO_DESCRIPTIONS = {
+      dijkstra: "Expands outward evenly in all directions until reaching the destination.",
+      bidir: "Searches forward from start and backward from destination to meet in the center.",
+      astar: "Biases expansion toward the destination using straight-line (Haversine) distance.",
+      alt: "Uses precomputed landmark distances (ALT) to prune nodes far from the optimal corridor.",
+    };
+
+    const ALGO_COLORS = {
+      dijkstra: { stroke: "#f97316", fill: "#fb923c" },
+      bidir: { stroke: "#8b5cf6", fill: "#a78bfa" },
+      astar: { stroke: "#06b6d4", fill: "#22d3ee" },
+      alt: { stroke: "#eab308", fill: "#facc15" },
+    };
+
+    const map = L.map("map").setView([33.65, 73.05], 12);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(map);
+
+    const landmarksLayer = L.layerGroup().addTo(map);
+    const exploredLayer = L.layerGroup().addTo(map);
+    let routeLayer = null;
+    let startMarker = null;
+    let endMarker = null;
+    let animFrameId = null;
+    let cachedPlaces = [];
+
+    const startSelect = document.getElementById("start-select");
+    const endSelect = document.getElementById("end-select");
+    const algoSelect = document.getElementById("algo-select");
+    const algoHint = document.getElementById("algo-hint");
+    const findBtn = document.getElementById("find-route-btn");
+    const instantBtn = document.getElementById("instant-route-btn");
+    const showLandmarksCb = document.getElementById("show-landmarks");
+    const statusText = document.getElementById("status-text");
+
+    function updateAlgoHint() {
+      algoHint.textContent = ALGO_DESCRIPTIONS[algoSelect.value] || "";
+    }
+
+    function renderLandmarks(places) {
+      landmarksLayer.clearLayers();
+      if (!showLandmarksCb.checked || !Array.isArray(places)) return;
+
+      // Cap visible pins so dense OSM exports stay crisp and fast
+      const step = Math.max(1, Math.ceil(places.length / 250));
+      for (let i = 0; i < places.length; i += step) {
+        const p = places[i];
+        if (typeof p.lat !== "number" || typeof p.lon !== "number") continue;
+        L.circleMarker([p.lat, p.lon], {
+          radius: 4,
+          color: "#1e293b",
+          fillColor: "#38bdf8",
+          fillOpacity: 0.85,
+          weight: 1.5,
+        })
+          .bindPopup(`<strong>${p.name}</strong><br/><small>${p.category || "Landmark"}</small>`)
+          .addTo(landmarksLayer);
+      }
+    }
+
+    function formatTravelTime(minutes) {
+      if (typeof minutes !== "number" || Number.isNaN(minutes)) return "-";
+      const totalMins = Math.max(0, Math.round(minutes));
+      if (totalMins >= 60) {
+        const hrs = Math.floor(totalMins / 60);
+        const mins = totalMins % 60;
+        return `${hrs} hr ${mins} min`;
+      }
+      return `${totalMins} min`;
+    }
+
+    function setStats(data) {
+      document.getElementById("stat-algo").textContent = data.algorithm ?? "-";
+      document.getElementById("stat-dist").textContent =
+        typeof data.distance_km === "number" ? `${data.distance_km.toFixed(2)} km` : "-";
+      document.getElementById("stat-eta").textContent = formatTravelTime(data.travel_time_min);
+      document.getElementById("stat-cost").textContent =
+        typeof data.cost === "number" ? data.cost.toFixed(2) : "-";
+      document.getElementById("stat-settled").textContent =
+        data.settled != null ? Number(data.settled).toLocaleString() : "-";
+      document.getElementById("stat-pushes").textContent =
+        data.pushes != null ? Number(data.pushes).toLocaleString() : "-";
+      document.getElementById("stat-ms").textContent =
+        data.elapsed_ms != null ? `${data.elapsed_ms} ms` : "-";
+    }
+
+    function clearRouteLayers() {
+      if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+      exploredLayer.clearLayers();
+      if (routeLayer) {
+        map.removeLayer(routeLayer);
+        routeLayer = null;
+      }
+      if (startMarker) {
+        map.removeLayer(startMarker);
+        startMarker = null;
+      }
+      if (endMarker) {
+        map.removeLayer(endMarker);
+        endMarker = null;
+      }
+    }
+
+    function drawFinalRoute(coords) {
+      if (!Array.isArray(coords) || coords.length === 0) return;
+      if (routeLayer) map.removeLayer(routeLayer);
+
+      routeLayer = L.polyline(coords, {
+        color: "#2563eb",
+        weight: 5,
+        opacity: 0.92,
+      }).addTo(map);
+
+      if (!startMarker) {
+        startMarker = L.circleMarker(coords[0], {
+          radius: 7,
+          color: "#ffffff",
+          fillColor: "#16a34a",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindPopup(`Start: ${startSelect.options[startSelect.selectedIndex]?.text ?? ""}`)
+          .addTo(map);
+      }
+
+      if (!endMarker) {
+        endMarker = L.circleMarker(coords[coords.length - 1], {
+          radius: 7,
+          color: "#ffffff",
+          fillColor: "#dc2626",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindPopup(`Destination: ${endSelect.options[endSelect.selectedIndex]?.text ?? ""}`)
+          .addTo(map);
+      }
+
+      map.fitBounds(routeLayer.getBounds(), { padding: [50, 50] });
+    }
+
+    function renderVisualization(data, animate = true) {
+      clearRouteLayers();
+      setStats(data);
+
+      const coords = Array.isArray(data.path) ? data.path : [];
+      const explored = Array.isArray(data.explored) ? data.explored : [];
+      const palette = ALGO_COLORS[algoSelect.value] || { stroke: "#f59e0b", fill: "#fbbf24" };
+
+      if (coords.length > 0) {
+        startMarker = L.circleMarker(coords[0], {
+          radius: 7,
+          color: "#ffffff",
+          fillColor: "#16a34a",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindPopup(`Start: ${startSelect.options[startSelect.selectedIndex]?.text ?? ""}`)
+          .addTo(map);
+
+        endMarker = L.circleMarker(coords[coords.length - 1], {
+          radius: 7,
+          color: "#ffffff",
+          fillColor: "#dc2626",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindPopup(`Destination: ${endSelect.options[endSelect.selectedIndex]?.text ?? ""}`)
+          .addTo(map);
+
+        map.fitBounds(L.latLngBounds(coords), { padding: [50, 50] });
+      }
+
+      if (!animate || explored.length === 0) {
+        const step = Math.max(1, Math.ceil(explored.length / 2500));
+        for (let i = 0; i < explored.length; i += step) {
+          const pt = explored[i];
+          if (!Array.isArray(pt) || pt.length < 2) continue;
+          L.circleMarker(pt, {
+            radius: 2.2,
+            color: palette.stroke,
+            fillColor: palette.fill,
+            fillOpacity: 0.5,
+            weight: 0,
+          }).addTo(exploredLayer);
+        }
+        drawFinalRoute(coords);
+        statusText.textContent = "Route displayed.";
+        return;
+      }
+
+      // Subsample up to ~1,200 exploration steps so animation completes in ~1.2s
+      const stride = Math.max(1, Math.ceil(explored.length / 1200));
+      const sampled = [];
+      for (let i = 0; i < explored.length; i += stride) {
+        sampled.push(explored[i]);
+      }
+
+      let idx = 0;
+      const batchSize = Math.max(4, Math.ceil(sampled.length / 45));
+      statusText.textContent = "Exploring search space...";
+
+      function stepAnimation() {
+        const endIdx = Math.min(sampled.length, idx + batchSize);
+        for (; idx < endIdx; idx++) {
+          const pt = sampled[idx];
+          if (!Array.isArray(pt) || pt.length < 2) continue;
+          L.circleMarker(pt, {
+            radius: 2.5,
+            color: palette.stroke,
+            fillColor: palette.fill,
+            fillOpacity: 0.65,
+            weight: 0,
+          }).addTo(exploredLayer);
+        }
+
+        statusText.textContent = `Exploring... ${Math.round((idx / sampled.length) * 100)}%`;
+
+        if (idx < sampled.length) {
+          animFrameId = requestAnimationFrame(stepAnimation);
+        } else {
+          animFrameId = null;
+          drawFinalRoute(coords);
+          statusText.textContent = "Exploration complete — shortest path highlighted.";
+        }
+      }
+
+      animFrameId = requestAnimationFrame(stepAnimation);
+    }
+
+    async function loadPlaces() {
+      try {
+        const res = await fetch("/api/places");
+        const places = await res.json();
+        cachedPlaces = places;
+
+        startSelect.innerHTML = "";
+        endSelect.innerHTML = "";
+
+        for (const place of places) {
+          startSelect.add(new Option(place.name, place.node));
+          endSelect.add(new Option(place.name, place.node));
+        }
+
+        const f8 = places.find((p) => p.name.toLowerCase().includes("f-8"));
+        const saddar = places.find((p) => p.name.toLowerCase().includes("saddar"));
+
+        if (f8) startSelect.value = String(f8.node);
+        else if (places.length > 0) startSelect.value = String(places[0].node);
+
+        if (saddar) endSelect.value = String(saddar.node);
+        else if (places.length > 1) endSelect.value = String(places[places.length - 1].node);
+
+        renderLandmarks(cachedPlaces);
+        statusText.textContent = `Loaded ${places.length} landmarks.`;
+        await updateRoute(true);
+      } catch (err) {
+        statusText.textContent = "Failed to load /api/places.";
+        console.error(err);
+      }
+    }
+
+    async function updateRoute(animate = true) {
+      const start = startSelect.value;
+      const end = endSelect.value;
+      const algo = algoSelect.value;
+      if (!start || !end) return;
+
+      statusText.textContent = "Computing route...";
+      try {
+        const url = `/api/route?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&algo=${encodeURIComponent(algo)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        renderVisualization(data, animate);
+      } catch (err) {
+        statusText.textContent = "Error computing route.";
+        console.error(err);
+      }
+    }
+
+    algoSelect.addEventListener("change", () => {
+      updateAlgoHint();
+      updateRoute(true);
+    });
+    startSelect.addEventListener("change", () => updateRoute(true));
+    endSelect.addEventListener("change", () => updateRoute(true));
+    findBtn.addEventListener("click", () => updateRoute(true));
+    instantBtn.addEventListener("click", () => updateRoute(false));
+    showLandmarksCb.addEventListener("change", () => renderLandmarks(cachedPlaces));
+
+    updateAlgoHint();
+    loadPlaces();
+  </script>
+</body>
+</html>
